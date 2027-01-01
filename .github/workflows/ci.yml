@@ -1,0 +1,138 @@
+# Builds, packs and tests the plugins. release.yml runs the same jobs for a version tag.
+# The packages are uploaded before the tests, so they can be tried out even if a test fails.
+name: CI
+
+on:
+  push:
+    branches: [main, master]      # other branches: open a pull request
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (MinGW)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-nsis
+      - name: Build
+        run: |
+          cmake --preset windows-mingw
+          cmake --build --preset windows-mingw
+          cmake --build --preset windows-mingw --target dist
+      - name: Pack
+        run: |
+          python packaging/package.py
+          python packaging/windows/test_installer.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-windows
+          path: build/packages/*
+          if-no-files-found: error
+      - name: Test
+        run: python scripts/test.py --no-cpu --formats
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-logs-windows
+          path: build/test-logs
+
+  # AlmaLinux 8 has glibc 2.28: what is built here also runs on every newer distribution.
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: almalinux:8.10@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Tools
+        run: |
+          dnf -y install dnf-plugins-core
+          dnf config-manager --set-enabled powertools
+          dnf -y install gcc-toolset-14-gcc-c++ cmake ninja-build libX11-devel libXtst-devel xorg-x11-server-Xvfb python39 diffutils findutils
+          echo /opt/rh/gcc-toolset-14/root/usr/bin >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset linux
+          cmake --build --preset linux
+          cmake --build --preset linux --target dist
+      - name: Pack
+        run: |
+          python3.9 packaging/package.py
+          sh packaging/linux/test_install.sh build/packages/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-linux
+          path: build/packages/*
+          if-no-files-found: error
+      - name: Test
+        run: xvfb-run -a python3.9 scripts/test.py --no-cpu --formats
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-logs-linux
+          path: build/test-logs
+
+  linux-load:
+    name: Linux package on Ubuntu
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux
+          path: packages
+      - name: Install, load every plugin, uninstall
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6
+          sh packaging/linux/test_install.sh packages/*.tar.gz dash
+          tar -xzf packages/*.tar.gz --strip-components=1 -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/install.sh" --vst2
+          python3 packaging/linux/test_load.py ~/.vst3/Zvelta ~/.vst/Zvelta
+
+  # Nobody has compiled the plugins with MSVC yet. This job shows how far it gets and never blocks anything.
+  msvc:
+    name: Windows (MSVC, may fail)
+    if: github.ref_type != 'tag'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset windows-msvc
+          cmake --build --preset windows-msvc --parallel
+        shell: bash
+      - name: Test
+        run: python scripts/test.py --no-cpu --formats
+        shell: bash

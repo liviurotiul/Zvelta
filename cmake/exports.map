@@ -1,0 +1,6 @@
+/* Linux: the only symbols a plugin exports. Everything else, also the C++ library templates that ignore
+   -fvisibility=hidden, stays private, so nothing can be mixed up with the host or with another plugin. */
+{
+  global: GetPluginFactory; ModuleEntry; ModuleExit; VSTPluginMain; main;
+  local: *;
+};

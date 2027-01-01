@@ -1,0 +1,14 @@
+# Text files are stored with LF. In the working copy: LF, except what Windows programs want with CRLF.
+*           text=auto eol=lf
+*.ps1       text eol=crlf
+*.cmd       text eol=crlf
+*.bat       text eol=crlf
+
+*.png       binary
+*.ico       binary
+*.bmp       binary
+*.wav       binary
+*.exe       binary
+*.dll       binary
+
+third_party/** linguist-vendored

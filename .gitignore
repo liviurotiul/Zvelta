@@ -1,0 +1,25 @@
+# build output
+/build/
+build-*/
+CMakeUserPresets.json
+compile_commands.json
+__pycache__/
+*.pyc
+
+# screenshots of the tests (the ones to keep are screenshots/*.png)
+*.bmp
+
+# local tools and scripts: Steinberg's validator, everything about one's own machine
+/tools/bin/
+/scripts/local/
+
+# editors, systems
+.vs/
+.vscode/
+.idea/
+.cache/
+*.user
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
